@@ -2,13 +2,11 @@
   'use strict';
 
   const STORAGE_KEY = 'theme';
-  const DESKTOP_MEDIA_QUERY = '(min-width: 820px)';
   const COPY_FEEDBACK_MS = 2000;
+  const INTERACTIVE_SELECTOR = 'a, button, input, select, textarea, [role="button"]';
 
   const state = {
-    theme: 'light',
-    menuOpen: false,
-    activeSectionId: ''
+    theme: 'light'
   };
 
   function resolveInitialTheme(storedTheme, prefersDark) {
@@ -62,11 +60,10 @@
     }
 
     const isDark = theme === 'dark';
+    const nextLabel = isDark ? 'Switch to light theme' : 'Switch to dark theme';
     toggleBtn.setAttribute('aria-pressed', String(isDark));
-    toggleBtn.setAttribute(
-      'aria-label',
-      isDark ? 'Switch to light theme' : 'Switch to dark theme'
-    );
+    toggleBtn.setAttribute('aria-label', nextLabel);
+    toggleBtn.setAttribute('title', nextLabel);
   }
 
   function initTheme() {
@@ -100,125 +97,44 @@
     }
   }
 
-  function initMobileNav() {
-    const header = document.querySelector('.site-header');
-    const toggleBtn = document.getElementById('menu-toggle');
-    const drawer = document.getElementById('mobile-drawer');
+  function initExpandables() {
+    const cards = Array.from(document.querySelectorAll('[data-expandable]'));
 
-    if (!toggleBtn || !drawer) {
-      return;
-    }
-
-    const drawerLinks = Array.from(drawer.querySelectorAll('a[href^="#"]'));
-    const desktopQuery = window.matchMedia(DESKTOP_MEDIA_QUERY);
-
-    function setMenuOpen(nextOpen, options = {}) {
-      state.menuOpen = nextOpen;
-      toggleBtn.setAttribute('aria-expanded', String(nextOpen));
-      toggleBtn.setAttribute(
-        'aria-label',
-        nextOpen ? 'Close navigation menu' : 'Open navigation menu'
-      );
-      drawer.hidden = !nextOpen;
-
-      if (nextOpen && options.focusFirstLink && drawerLinks[0]) {
-        drawerLinks[0].focus();
-      } else if (!nextOpen && options.returnFocus) {
-        toggleBtn.focus();
-      }
-    }
-
-    toggleBtn.addEventListener('click', () => {
-      setMenuOpen(!state.menuOpen, { focusFirstLink: !state.menuOpen });
-    });
-
-    drawerLinks.forEach((link) => {
-      link.addEventListener('click', () => {
-        setMenuOpen(false);
-      });
-    });
-
-    document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && state.menuOpen) {
-        setMenuOpen(false, { returnFocus: true });
-      }
-    });
-
-    document.addEventListener('click', (event) => {
-      if (!state.menuOpen || !header) {
+    cards.forEach((card) => {
+      const trigger = card.querySelector('[data-expand-trigger]');
+      if (!trigger) {
         return;
       }
-      if (!header.contains(event.target)) {
-        setMenuOpen(false);
-      }
-    });
 
-    const handleBreakpointChange = (event) => {
-      if (event.matches && state.menuOpen) {
-        setMenuOpen(false);
-      }
-    };
+      const panelId = trigger.getAttribute('aria-controls');
+      const panel = panelId ? document.getElementById(panelId) : null;
 
-    if (typeof desktopQuery.addEventListener === 'function') {
-      desktopQuery.addEventListener('change', handleBreakpointChange);
-    }
-  }
-
-  function setActiveNavLink(sectionId, navLinks) {
-    if (state.activeSectionId === sectionId) {
-      return;
-    }
-    state.activeSectionId = sectionId;
-
-    navLinks.forEach((link) => {
-      const isMatch = link.getAttribute('href') === `#${sectionId}`;
-      link.classList.toggle('is-active', isMatch);
-      if (isMatch) {
-        link.setAttribute('aria-current', 'location');
-      } else {
-        link.removeAttribute('aria-current');
-      }
-    });
-  }
-
-  function initSectionObserver() {
-    const sections = Array.from(document.querySelectorAll('main section[id]'));
-    const navLinks = Array.from(
-      document.querySelectorAll('.nav-link[href^="#"], .mobile-nav-link[href^="#"]')
-    );
-
-    if (sections.length === 0 || navLinks.length === 0) {
-      return;
-    }
-
-    if (!('IntersectionObserver' in window)) {
-      return;
-    }
-
-    const visibleIds = new Set();
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            visibleIds.add(entry.target.id);
-          } else {
-            visibleIds.delete(entry.target.id);
-          }
-        });
-
-        const firstVisible = sections.find((section) => visibleIds.has(section.id));
-        if (firstVisible) {
-          setActiveNavLink(firstVisible.id, navLinks);
+      function setExpanded(expanded) {
+        card.dataset.expanded = String(expanded);
+        trigger.setAttribute('aria-expanded', String(expanded));
+        if (panel) {
+          panel.setAttribute('aria-hidden', String(!expanded));
         }
-      },
-      {
-        rootMargin: '-18% 0px -65% 0px',
-        threshold: 0
       }
-    );
 
-    sections.forEach((section) => observer.observe(section));
+      setExpanded(trigger.getAttribute('aria-expanded') === 'true');
+
+      trigger.addEventListener('click', (event) => {
+        event.stopPropagation();
+        setExpanded(card.dataset.expanded !== 'true');
+      });
+
+      card.addEventListener('click', (event) => {
+        if (event.target.closest(INTERACTIVE_SELECTOR)) {
+          return;
+        }
+        const selection = window.getSelection ? window.getSelection().toString() : '';
+        if (selection) {
+          return;
+        }
+        setExpanded(card.dataset.expanded !== 'true');
+      });
+    });
   }
 
   async function copyText(text) {
@@ -245,11 +161,11 @@
 
   function initCopyEmail() {
     const buttons = Array.from(document.querySelectorAll('[data-copy-email]'));
+    const feedbackEl = document.querySelector('[data-copy-feedback]');
     const timers = new WeakMap();
 
     buttons.forEach((button) => {
-      const labelEl = button.querySelector('[data-copy-label]') || button;
-      const defaultLabel = labelEl.textContent.trim();
+      const defaultTitle = button.getAttribute('title') || 'Copy email';
 
       button.addEventListener('click', async () => {
         const email = button.dataset.copyEmail;
@@ -260,7 +176,10 @@
         try {
           await copyText(email);
           button.dataset.copied = 'true';
-          labelEl.textContent = 'Copied';
+          button.setAttribute('title', 'Copied');
+          if (feedbackEl) {
+            feedbackEl.dataset.visible = 'true';
+          }
           announce(`Copied ${email} to clipboard.`);
 
           const existingTimer = timers.get(button);
@@ -270,7 +189,10 @@
 
           const resetTimer = window.setTimeout(() => {
             delete button.dataset.copied;
-            labelEl.textContent = defaultLabel;
+            button.setAttribute('title', defaultTitle);
+            if (feedbackEl) {
+              delete feedbackEl.dataset.visible;
+            }
           }, COPY_FEEDBACK_MS);
 
           timers.set(button, resetTimer);
@@ -312,8 +234,7 @@
 
   function init() {
     initTheme();
-    initMobileNav();
-    initSectionObserver();
+    initExpandables();
     initCopyEmail();
     initPrintAction();
     initPortraitFallback();
